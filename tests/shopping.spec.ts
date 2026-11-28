@@ -112,7 +112,7 @@ test('items added without signal are kept and sent when the connection is back',
   await expect(page.getByText('Ingen forbindelse')).toBeHidden()
 })
 
-test('the bottom menu switches between shopping and films', async ({ page, login }) => {
+test('the bottom menu switches between shopping, films and projects', async ({ page, login }) => {
   await login()
   const menu = page.getByRole('navigation', { name: 'Sider' })
   await expect(menu.getByRole('button', { name: 'Indkøb' })).toHaveAttribute('aria-current', 'page')
@@ -121,6 +121,11 @@ test('the bottom menu switches between shopping and films', async ({ page, login
   await expect(page.getByText('Ingen film eller serier endnu')).toBeVisible()
   await expect(page.getByLabel('Tilføj en vare')).toBeHidden()
   await expect(page.getByRole('button', { name: 'Søg i film og serier' })).toBeVisible()
+
+  await menu.getByRole('button', { name: 'Projekter' }).click()
+  await expect(page.getByText('Ingen projekter endnu')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Søg i film og serier' })).toBeHidden()
+  await expect(menu.getByRole('button', { name: 'Projekter' })).toHaveAttribute('aria-current', 'page')
 
   await menu.getByRole('button', { name: 'Indkøb' }).click()
   await expect(page.getByLabel('Tilføj en vare')).toBeVisible()

@@ -75,7 +75,15 @@ export function notifyMoviesAdded(ids: string[]): Promise<void> {
   return notifyAdded('movie.added', ids)
 }
 
-async function notifyAdded(type: 'shopping.added' | 'movie.added', ids: string[]): Promise<void> {
+/** And for projects added to the project list. */
+export function notifyProjectsAdded(ids: string[]): Promise<void> {
+  return notifyAdded('project.added', ids)
+}
+
+async function notifyAdded(
+  type: 'shopping.added' | 'movie.added' | 'project.added',
+  ids: string[],
+): Promise<void> {
   try {
     await supabase.functions.invoke('majador-push', { body: { type, ids } })
   } catch {

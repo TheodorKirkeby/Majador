@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from 'react'
 import SwipeRow from './SwipeRow'
+import { shortDate } from './lib/format'
 import {
   addItem,
   getSnapshot,
@@ -24,15 +25,6 @@ function age(iso: string, now: Date): string {
   if (days < 14) return `${days} dage`
   if (days < 60) return `${Math.floor(days / 7)} uger`
   return shortDate(iso, now)
-}
-
-function shortDate(iso: string, now: Date): string {
-  const d = new Date(iso)
-  return d.toLocaleDateString('da-DK', {
-    day: 'numeric',
-    month: 'short',
-    year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric',
-  })
 }
 
 type Undo = { message: string; run: () => void }

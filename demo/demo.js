@@ -4,7 +4,11 @@
 // notification on this computer.
 
 import '@fontsource-variable/work-sans'
-import { addedText, movieAddedText } from '../supabase/functions/majador-push/text.ts'
+import {
+  addedText,
+  movieAddedText,
+  projectAddedText,
+} from '../supabase/functions/majador-push/text.ts'
 
 const ICON = new URL('/icon-192.png', location.origin).href
 const BADGE = new URL('/badge-96.png', location.origin).href
@@ -191,6 +195,31 @@ const KINDS = [
       {
         label: 'Filmen som titel',
         make: ({ who, items }) => ({ title: items[0], body: `${who} gav 5 ud af 6 stjerner` }),
+      },
+    ],
+  },
+  {
+    id: 'project.added',
+    group: 'Projekter',
+    name: 'Projekt tilføjet',
+    status: 'live',
+    who: 'Maja',
+    detailLabel: 'Projekt',
+    detail: 'Hæve-sænke-bord til kontoret',
+    burst: ['Hæve-sænke-bord til kontoret', '3D-print: krog til cykelhjelmen', 'Mal entréen'],
+    tag: 'projekt-tilfojet',
+    actions: [{ action: 'open', title: 'Se projektet' }],
+    defaults: { ...QUIET, appBadge: false },
+    variants: [
+      {
+        // The wording the server really sends (same function as the Edge
+        // Function). Newest project first, one line at most.
+        label: 'Som i appen: antal i titlen',
+        make: ({ who, items }) => projectAddedText(who, [...items].reverse()),
+      },
+      {
+        label: 'Projektet som titel',
+        make: ({ who, items }) => ({ title: cap(join(items)), body: `${who} · Projekter` }),
       },
     ],
   },

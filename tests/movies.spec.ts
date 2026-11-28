@@ -36,16 +36,23 @@ async function openAddForm(page: Page) {
   return page.getByRole('dialog', { name: 'Tilføj film eller serie' })
 }
 
-const whole = (page: Page, n: number) =>
-  page
-    .getByRole('group', { name: 'Din bedømmelse fra 1 til 10' })
-    .getByRole('button', { name: String(n), exact: true })
+const slider = (page: Page) => page.getByRole('slider', { name: 'Din bedømmelse fra 1 til 10' })
+
+/** Taps the rating slider right above the number n on its scale. */
+async function rate(page: Page, n: number) {
+  const handle = 28 // the handle's width: its middle travels from 14px to width - 14px
+  const box = (await slider(page).boundingBox())!
+  await slider(page).click({
+    position: { x: handle / 2 + ((box.width - handle) * (n - 1)) / 9, y: box.height / 2 },
+  })
+}
 
 test('adding a film takes a title and one tap on a rating', async ({ page, backend, login }) => {
   await login()
   const form = await openAddForm(page)
   await form.getByLabel('Titel').fill('Druk')
-  await whole(page, 8).click()
+  await rate(page, 8)
+  await expect(form.locator('.rating-value')).toHaveText('8')
   await form.getByRole('button', { name: 'Tilføj', exact: true }).click()
 
   await expect(form).toBeHidden()
@@ -72,28 +79,28 @@ test('a rating is required when adding', async ({ page, backend, login }) => {
   expect(backend.movies).toEqual([])
 })
 
-test('"Tilføj decimal" sits on the rating label row and gives ratings like 7,5', async ({
+test('+ and − move the rating a tenth at a time, giving ratings like 7,5', async ({
   page,
   backend,
   login,
 }) => {
   await login()
   const form = await openAddForm(page)
-  const label = form.getByText('Din bedømmelse', { exact: true })
-  const more = form.getByRole('button', { name: 'Tilføj decimal' })
+  const value = form.locator('.rating-value')
+  const up = form.getByRole('button', { name: '0,1 højere' })
+  const down = form.getByRole('button', { name: '0,1 lavere' })
 
-  // Same row: the link is to the right of the label, not on a line of its own.
-  const labelBox = (await label.boundingBox())!
-  const moreBox = (await more.boundingBox())!
-  expect(Math.abs(labelBox.y + labelBox.height / 2 - (moreBox.y + moreBox.height / 2))).toBeLessThan(8)
-  expect(moreBox.x).toBeGreaterThan(labelBox.x + labelBox.width)
+  // Nothing to step from until a rating is given.
+  await expect(value).toHaveText('–')
+  await expect(up).toBeDisabled()
+  await expect(down).toBeDisabled()
 
   await form.getByLabel('Titel').fill('Severance')
-  await whole(page, 7).click()
-  await more.click()
-  await expect(more).toBeHidden()
-  await form.getByRole('group', { name: 'Decimal' }).getByRole('button', { name: ',5' }).click()
-  await expect(form.locator('.rating-value')).toHaveText('7,5')
+  await rate(page, 7)
+  for (let i = 0; i < 6; i++) await up.click()
+  await expect(value).toHaveText('7,6')
+  await down.click()
+  await expect(value).toHaveText('7,5')
   await form.getByRole('button', { name: 'Serie' }).click()
   await form.getByRole('button', { name: 'Tilføj', exact: true }).click()
 
@@ -110,7 +117,7 @@ test('where it was watched is picked from a drawer, and the opinion is saved', a
   await login()
   const form = await openAddForm(page)
   await form.getByLabel('Titel').fill('Druk')
-  await whole(page, 9).click()
+  await rate(page, 9)
 
   await form.locator('.field-button').click()
   const places = page.getByRole('dialog', { name: 'Hvor så I den?' })
@@ -170,7 +177,8 @@ test('picking a suggestion stores title, summary, poster and year', async ({ pag
   await expect(form.getByLabel('Titel')).toHaveValue('Titanic')
   await expect(form.getByRole('list', { name: 'Forslag fra TMDB' })).toBeHidden()
   await expect(form.getByText(TITANIC.summary)).toBeVisible()
-  await whole(page, 10).click()
+  await expect(form.getByRole('button', { name: 'Fjern resumé og plakat' })).toHaveCount(0)
+  await rate(page, 10)
   await form.getByRole('button', { name: 'Tilføj', exact: true }).click()
 
   const row = page.locator('.movie', { hasText: 'Titanic' })
@@ -210,7 +218,7 @@ test('a film can still be added when the lookup fails or finds nothing', async (
   await form.getByLabel('Titel').fill('Hjemmevideo 2')
   await expect(form.getByText('Ingen forslag fra TMDB.')).toBeVisible()
 
-  await whole(page, 6).click()
+  await rate(page, 6)
   await form.getByRole('button', { name: 'Tilføj', exact: true }).click()
   await expect(page.locator('.movie', { hasText: 'Hjemmevideo 2' })).toBeVisible()
   await expect.poll(() => backend.movies[0]).toMatchObject({ title: 'Hjemmevideo 2', tmdb_id: null })
@@ -234,7 +242,7 @@ test("the other person's film can be rated, and the big number is the average", 
   const form = page.getByRole('dialog', { name: 'Film eller serie' })
   await expect(form.getByText('Maja gav 9.')).toBeVisible()
   await expect(form.getByText(/Tilføjet af Maja/)).toBeVisible()
-  await whole(page, 6).click()
+  await rate(page, 6)
   await form.getByRole('button', { name: 'Gem' }).click()
 
   await expect(row.locator('.movie-score')).toHaveText('7,5')
@@ -247,7 +255,7 @@ test("the other person's film can be rated, and the big number is the average", 
   expect(backend.pushes).toEqual([])
 })
 
-test('an existing rating with a decimal opens with the decimal row showing', async ({
+test('an existing rating opens as it was, and the slider moves it in whole numbers', async ({
   page,
   backend,
   login,
@@ -260,11 +268,66 @@ test('an existing rating with a decimal opens with the decimal row showing', asy
   await page.locator('.movie', { hasText: 'Dune' }).click()
 
   const form = page.getByRole('dialog', { name: 'Film eller serie' })
-  await expect(whole(page, 8)).toHaveAttribute('aria-pressed', 'true')
-  await expect(
-    form.getByRole('group', { name: 'Decimal' }).getByRole('button', { name: ',5' }),
-  ).toHaveAttribute('aria-pressed', 'true')
-  await expect(form.getByRole('button', { name: 'Tilføj decimal' })).toBeHidden()
+  const value = form.locator('.rating-value')
+  await expect(value).toHaveText('8,5')
+  await expect(slider(page)).toHaveValue('85')
+
+  // A tap a little off the mark still lands on the whole number.
+  const box = (await slider(page).boundingBox())!
+  await slider(page).click({ position: { x: 14 + ((box.width - 28) * 3.2) / 9, y: box.height / 2 } })
+  await expect(value).toHaveText('4')
+  // The arrow keys are precise enough for tenths.
+  await slider(page).press('ArrowRight')
+  await expect(value).toHaveText('4,1')
+
+  await form.getByRole('button', { name: 'Gem' }).click()
+  await expect.poll(() => backend.ratings.map((r) => r.rating)).toEqual([4.1])
+})
+
+test('the film form has no "valgfrit" on its labels', async ({ page, login }) => {
+  await login()
+  const form = await openAddForm(page)
+  await expect(form.locator('label', { hasText: 'Hvor så I den?' })).toBeVisible()
+  await expect(form.getByLabel('Hvad synes I?', { exact: true })).toBeVisible()
+  await expect(form.getByText(/valgfrit/i)).toHaveCount(0)
+})
+
+test('the phone\'s Back button closes the top layer only', async ({ page, backend, login }) => {
+  backend.movies.push(movie('Dune'))
+  await login()
+  await openFilms(page)
+
+  // Drawer on drawer: Back closes the place picker, then the form.
+  await page.locator('.movie', { hasText: 'Dune' }).click()
+  const form = page.getByRole('dialog', { name: 'Film eller serie' })
+  await form.locator('.field-button').click()
+  const places = page.getByRole('dialog', { name: 'Hvor så I den?' })
+  await expect(places).toBeVisible()
+  await page.goBack()
+  await expect(places).toBeHidden()
+  await expect(form).toBeVisible()
+  await page.goBack()
+  await expect(form).toBeHidden()
+
+  // Closing from the screen leaves nothing behind for Back to trip over.
+  await page.locator('.movie', { hasText: 'Dune' }).click()
+  await form.getByRole('button', { name: 'Annuller' }).click()
+  await expect(form).toBeHidden()
+
+  await page.getByRole('button', { name: 'Søg i film og serier' }).click()
+  const search = page.getByRole('dialog', { name: 'Søg i film og serier' })
+  await expect(search).toBeVisible()
+  await page.goBack()
+  await expect(search).toBeHidden()
+
+  await page.getByRole('button', { name: 'Indstillinger' }).click()
+  const settings = page.getByRole('heading', { name: 'Denne enhed' })
+  await expect(settings).toBeVisible()
+  await page.goBack()
+  await expect(settings).toBeHidden()
+
+  // Still in the app, on the film list.
+  await expect(page.locator('.movie', { hasText: 'Dune' })).toBeVisible()
 })
 
 test('details can be edited, and an old film can be matched with TMDB afterwards', async ({

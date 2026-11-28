@@ -38,6 +38,8 @@
 
 * {
   box-sizing: border-box;
+  /* No grey-blue box flashing over whatever is tapped (Android's default). */
+  -webkit-tap-highlight-color: transparent;
 }
 
 html,
@@ -392,7 +394,8 @@ button.link {
   bottom: 0;
   z-index: 6;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
   /* Full-width bar, buttons kept within the same column as the page. */
   padding: 0 max(16px, calc((100% - 460px) / 2 + 16px)) env(safe-area-inset-bottom);
   background: var(--card);
@@ -419,8 +422,9 @@ button.link {
   font-weight: 600;
 }
 
-/* Film list */
-.movie {
+/* Film list and project list */
+.movie,
+.project {
   width: 100%;
   display: flex;
   align-items: center;
@@ -434,7 +438,8 @@ button.link {
   text-align: left;
 }
 
-.movie-main {
+.movie-main,
+.project-main {
   flex: 1;
   min-width: 0;
   display: flex;
@@ -442,7 +447,8 @@ button.link {
   gap: 3px;
 }
 
-.movie-title {
+.movie-title,
+.project-title {
   font-size: 1.05rem;
   font-weight: 600;
   overflow-wrap: anywhere;
@@ -450,12 +456,15 @@ button.link {
 
 .movie-sub,
 .movie-desc,
-.movie-ratings {
+.movie-ratings,
+.project-sub,
+.project-notes {
   font-size: 0.85rem;
   color: var(--muted);
 }
 
-.movie-desc {
+.movie-desc,
+.project-notes {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -561,46 +570,127 @@ button.link {
   overflow: hidden;
 }
 
-/* Rating picker: one tap on a whole number, decimals as an extra row */
-.rating-row {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
+/* Rating picker: the number between - and +, a slider under it */
+.rating {
+  --thumb: 28px;
+  --fill-color: var(--accent);
+  display: flex;
+  flex-direction: column;
   gap: 6px;
 }
 
-.rating-row button {
-  padding: 12px 0;
+.rating.unset {
+  --fill-color: var(--line);
+}
+
+.rating-steps {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.rating-steps button {
+  width: 48px;
+  height: 44px;
+  padding: 0;
   background: var(--bg);
   border: 1px solid var(--line);
   color: var(--ink);
-  font-size: 1.05rem;
-  font-variant-numeric: tabular-nums;
-}
-
-.rating-row.decimals button {
-  padding: 8px 0;
-  font-size: 0.95rem;
-  font-weight: 500;
-}
-
-.rating-row button[aria-pressed='true'] {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--on-accent);
+  font-size: 1.4rem;
+  line-height: 1;
 }
 
 .rating-value {
-  color: var(--ink);
+  font-size: 2rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  color: var(--accent-text);
+  font-variant-numeric: tabular-nums;
 }
 
-.field-head {
+.rating.unset .rating-value {
+  color: var(--muted);
+}
+
+.rating input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: var(--thumb);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  cursor: pointer;
+  /* A sideways drag moves the handle, an up-down drag still scrolls the form. */
+  touch-action: pan-y;
+}
+
+/* The track is green up to the middle of the handle. */
+.rating input[type='range']::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(
+    to right,
+    var(--fill-color) calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--fill)),
+    var(--line) 0
+  );
+}
+
+.rating input[type='range']::-moz-range-track {
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(
+    to right,
+    var(--fill-color) calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--fill)),
+    var(--line) 0
+  );
+}
+
+.rating input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: var(--thumb);
+  height: var(--thumb);
+  margin-top: calc(3px - var(--thumb) / 2);
+  border: 3px solid var(--card);
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.rating input[type='range']::-moz-range-thumb {
+  box-sizing: border-box;
+  width: var(--thumb);
+  height: var(--thumb);
+  border: 3px solid var(--card);
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.rating.unset input[type='range']::-webkit-slider-thumb {
+  background: var(--muted);
+}
+
+.rating.unset input[type='range']::-moz-range-thumb {
+  background: var(--muted);
+}
+
+/* 1 to 10 under the track, each number right below where the handle stops. */
+.rating-scale {
   display: flex;
-  align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
+  padding: 0 calc(var(--thumb) / 2 - 1ch);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
 }
 
-.field-head button.link.more {
+.rating-scale span {
+  width: 2ch;
+  text-align: center;
+}
+
+button.link.more {
   padding: 0;
 }
 
@@ -609,6 +699,101 @@ button.link.more {
   padding: 4px 0;
   font-size: 0.9rem;
   text-decoration: underline;
+}
+
+/* Projects: the first photo in the list, the photo grid in the drawer and
+   the full-screen photo */
+.thumb {
+  flex: none;
+  align-self: flex-start;
+  width: 64px;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 8px;
+  background: var(--line);
+}
+
+.photos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.photos li {
+  aspect-ratio: 1;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--line);
+}
+
+.photos li.uploading {
+  display: grid;
+  place-items: center;
+  font-size: 0.7rem;
+}
+
+.photos button {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.photos img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.photos button.add-photo {
+  background: var(--bg);
+  border: 1px dashed var(--muted);
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 1.6rem;
+  font-weight: 400;
+  line-height: 1;
+}
+
+/* Always dark, in both themes: a photo is looked at on black. */
+.viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  background: #000;
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+}
+
+.viewer img {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  object-fit: contain;
+}
+
+.viewer-actions {
+  /* The buttons stay at the bottom while the photo is still loading. */
+  margin-top: auto;
+  display: flex;
+  justify-content: space-between;
+  padding: 8px 12px;
+}
+
+.viewer-actions button.link {
+  padding: 12px;
+  color: #e8f3ea;
+}
+
+.viewer-actions button.link.danger {
+  color: #f0766d;
 }
 
 /* Search screen: covers the page, opened from the top bar */

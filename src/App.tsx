@@ -3,8 +3,10 @@ import type { Session } from '@supabase/supabase-js'
 import { supabase } from './lib/supabase'
 import InstallPrompt from './InstallPrompt'
 import Movies from './Movies'
+import Projects from './Projects'
 import Settings from './Settings'
 import ShoppingList from './ShoppingList'
+import { BackToClose } from './lib/back'
 import { getSnapshot, startStore, stopStore, subscribe } from './lib/store'
 
 export default function App() {
@@ -45,14 +47,15 @@ function Brand() {
   )
 }
 
-type Page = 'shopping' | 'movies'
+type Page = 'shopping' | 'movies' | 'projects'
 
 function Home({ session }: { session: Session }) {
   const [page, setPage] = useState<Page>('shopping')
   const [shopView, setShopView] = useState<'list' | 'bought'>('list')
+  const [projectView, setProjectView] = useState<'todo' | 'done'>('todo')
   const [settings, setSettings] = useState(false)
   const [searching, setSearching] = useState(false)
-  const { items, error } = useSyncExternalStore(subscribe, getSnapshot)
+  const { items, projects, error } = useSyncExternalStore(subscribe, getSnapshot)
   const userId = session.user.id
 
   useEffect(() => {
@@ -60,6 +63,7 @@ function Home({ session }: { session: Session }) {
   }, [userId])
 
   const toBuy = items.filter((i) => !i.bought_at).length
+  const toDo = projects.filter((p) => !p.done_at).length
 
   function go(to: Page) {
     setPage(to)
@@ -94,13 +98,16 @@ function Home({ session }: { session: Session }) {
       </header>
 
       {settings ? (
-        <Settings
-          session={session}
-          onLogout={async () => {
-            stopStore()
-            await supabase.auth.signOut()
-          }}
-        />
+        <>
+          <BackToClose onClose={() => setSettings(false)} />
+          <Settings
+            session={session}
+            onLogout={async () => {
+              stopStore()
+              await supabase.auth.signOut()
+            }}
+          />
+        </>
       ) : (
         <>
           {page === 'shopping' && (
@@ -113,14 +120,26 @@ function Home({ session }: { session: Session }) {
               </button>
             </nav>
           )}
+          {page === 'projects' && (
+            <nav className="tabs" aria-label="Projekter">
+              <button aria-pressed={projectView === 'todo'} onClick={() => setProjectView('todo')}>
+                Skal laves{toDo > 0 ? ` (${toDo})` : ''}
+              </button>
+              <button aria-pressed={projectView === 'done'} onClick={() => setProjectView('done')}>
+                Færdige
+              </button>
+            </nav>
+          )}
           {error && <p className="banner error-banner">Kunne ikke synkronisere: {error}</p>}
-          {page === 'shopping' ? <ShoppingList view={shopView} /> : (
+          {page === 'shopping' && <ShoppingList view={shopView} />}
+          {page === 'movies' && (
             <Movies
               userId={userId}
               searching={searching}
               onCloseSearch={() => setSearching(false)}
             />
           )}
+          {page === 'projects' && <Projects view={projectView} />}
         </>
       )}
 
@@ -138,6 +157,13 @@ function Home({ session }: { session: Session }) {
         >
           <FilmIcon />
           Film
+        </button>
+        <button
+          aria-current={!settings && page === 'projects' ? 'page' : undefined}
+          onClick={() => go('projects')}
+        >
+          <HammerIcon />
+          Projekter
         </button>
       </nav>
     </main>
@@ -242,6 +268,16 @@ function FilmIcon() {
     <svg {...iconProps}>
       <rect x="3" y="3" width="18" height="18" rx="2" />
       <path d="M7 3v18M17 3v18M3 12h18M3 7.5h4M3 16.5h4M17 7.5h4M17 16.5h4" />
+    </svg>
+  )
+}
+
+function HammerIcon() {
+  return (
+    <svg {...iconProps}>
+      <path d="m15 12-8.4 8.4a2.1 2.1 0 0 1-3-3L12 9" />
+      <path d="M17.6 15 22 10.6" />
+      <path d="m21.5 11.5-1.9-1.9a2 2 0 0 1-.6-1.4V6.5l-2.3-2.3a6 6 0 0 0-4.2-1.7H9l.9.8A6 6 0 0 1 12 7.8V10l2 2h2.5a2 2 0 0 1 1.4.6l1.9 1.9" />
     </svg>
   )
 }

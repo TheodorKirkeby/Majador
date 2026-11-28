@@ -1,5 +1,5 @@
 // An in-memory stand-in for Supabase. Every request the app makes to auth,
-// the database (PostgREST) and the Edge Functions is answered from here, so
+// the database (PostgREST), Storage and the Edge Functions is answered from here, so
 // the tests run without a network and never touch the real project.
 //
 // Tests read and change the state directly: seed rows before logging in,
@@ -22,6 +22,11 @@ export type FakeBackend = {
   items: Row[]
   movies: Row[]
   ratings: Rating[]
+  projects: Row[]
+  /** Rows of project_images. */
+  images: Row[]
+  /** Paths of the photo files in the Storage bucket. */
+  files: string[]
   /** Bodies sent to the majador-push function. */
   pushes: { type: string; ids?: string[] }[]
   tmdb: {
@@ -42,8 +47,8 @@ const CORS = {
   'Access-Control-Allow-Methods': '*',
 }
 
-// A 1x1 transparent PNG, served for every poster.
-const PIXEL = Buffer.from(
+// A 1x1 transparent PNG, served for every poster and photo.
+export const PIXEL = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
   'base64',
 )
@@ -77,6 +82,9 @@ async function install(page: Page): Promise<FakeBackend> {
     items: [],
     movies: [],
     ratings: [],
+    projects: [],
+    images: [],
+    files: [],
     pushes: [],
     tmdb: { results: [], delay: 0, fail: false, queries: [] },
     offline: false,
@@ -89,7 +97,7 @@ async function install(page: Page): Promise<FakeBackend> {
     route.fulfill({ contentType: 'image/png', body: PIXEL }),
   )
 
-  await page.route(/\/(auth|rest|functions)\/v1\//, async (route: Route) => {
+  await page.route(/\/(auth|rest|functions|storage)\/v1\//, async (route: Route) => {
     if (db.offline) return route.abort('internetdisconnected')
     const request = route.request()
     const url = new URL(request.url())
@@ -126,6 +134,36 @@ async function install(page: Page): Promise<FakeBackend> {
         : reply(200, { results: db.tmdb.results })
     }
 
+    // ── Storage (the private bucket with the project photos) ──
+    const stored = url.pathname.split('/storage/v1/object/')[1]
+    if (stored !== undefined) {
+      const bucket = 'majador-projects'
+      // Showing a photo through its signed link.
+      if (method === 'GET' && stored.startsWith(`sign/${bucket}/`)) {
+        return route.fulfill({ headers: CORS, contentType: 'image/png', body: PIXEL })
+      }
+      if (method === 'POST' && stored === `sign/${bucket}`) {
+        return reply(
+          200,
+          (body().paths as string[]).map((path) => ({
+            error: null,
+            path,
+            signedURL: `/object/sign/${bucket}/${path}?token=fake`,
+          })),
+        )
+      }
+      if (method === 'POST' && stored.startsWith(`${bucket}/`)) {
+        const path = stored.slice(bucket.length + 1)
+        db.files.push(path)
+        return reply(200, { Id: path, Key: `${bucket}/${path}` })
+      }
+      if (method === 'DELETE' && stored === bucket) {
+        const gone = body().prefixes as string[]
+        db.files = db.files.filter((path) => !gone.includes(path))
+        return reply(200, gone.map((name) => ({ name })))
+      }
+    }
+
     // ── Database ──
     const table = url.pathname.split('/rest/v1/')[1]
     const id = url.searchParams.get('id')?.replace(/^eq\./, '')
@@ -144,20 +182,32 @@ async function install(page: Page): Promise<FakeBackend> {
       return reply(201)
     }
 
-    if (table === 'shopping_items' || table === 'movies') {
-      const key = table === 'movies' ? 'movies' : 'items'
+    const key = (
+      { shopping_items: 'items', movies: 'movies', projects: 'projects', project_images: 'images' } as const
+    )[table]
+    if (key) {
       if (method === 'GET') {
-        return reply(
-          200,
-          table === 'movies'
-            ? db.movies.map((m) => ({
-                ...m,
-                movie_ratings: db.ratings
-                  .filter((r) => r.movie_id === m.id)
-                  .map(({ user_id, rating }) => ({ user_id, rating })),
-              }))
-            : db.items,
-        )
+        if (table === 'movies') {
+          return reply(
+            200,
+            db.movies.map((m) => ({
+              ...m,
+              movie_ratings: db.ratings
+                .filter((r) => r.movie_id === m.id)
+                .map(({ user_id, rating }) => ({ user_id, rating })),
+            })),
+          )
+        }
+        if (table === 'projects') {
+          return reply(
+            200,
+            db.projects.map((p) => ({
+              ...p,
+              project_images: db.images.filter((i) => i.project_id === p.id),
+            })),
+          )
+        }
+        return reply(200, db[key])
       }
       if (method === 'POST') {
         db[key].push(body() as Row)
@@ -170,6 +220,7 @@ async function install(page: Page): Promise<FakeBackend> {
       if (method === 'DELETE') {
         db[key] = db[key].filter((row) => row.id !== id)
         if (table === 'movies') db.ratings = db.ratings.filter((r) => r.movie_id !== id)
+        if (table === 'projects') db.images = db.images.filter((i) => i.project_id !== id)
         return reply(204)
       }
     }
@@ -224,4 +275,35 @@ export function movie(title: string, extra: Record<string, unknown> = {}): Row {
     added_at: new Date(Date.UTC(2026, 0, serial)).toISOString(),
     ...extra,
   }
+}
+
+/** A project row as the database holds it. */
+export function project(title: string, extra: Record<string, unknown> = {}): Row {
+  serial++
+  return {
+    id: `00000000-0000-4000-9000-${String(serial).padStart(12, '0')}`,
+    title,
+    notes: null,
+    done_at: null,
+    done_by: null,
+    added_by: MAJA.id,
+    added_at: new Date(Date.UTC(2026, 0, serial)).toISOString(),
+    ...extra,
+  }
+}
+
+/** Puts a photo on a project: its row and its file. */
+export function photo(db: FakeBackend, owner: Row): Row {
+  serial++
+  const id = `00000000-0000-4000-a000-${String(serial).padStart(12, '0')}`
+  const row = {
+    id,
+    project_id: owner.id,
+    path: `${owner.id}/${id}.jpg`,
+    added_by: MAJA.id,
+    added_at: new Date(Date.UTC(2026, 0, serial)).toISOString(),
+  }
+  db.images.push(row)
+  db.files.push(row.path)
+  return row
 }

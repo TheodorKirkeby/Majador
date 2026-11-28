@@ -1,7 +1,8 @@
 # MajaDor
 
-Private household app for Theodor and Maja (shopping list and film list with
-ratings so far; calendar and wishlist later). React + TypeScript + Vite, installed on the
+Private household app for Theodor and Maja (shopping list, film list with
+ratings and project list with photos so far; calendar and wishlist later).
+React + TypeScript + Vite, installed on the
 phones as a PWA (no app stores), data in Supabase, hosted on GitHub Pages at
 https://theodorkirkeby.github.io/Majador/ (Actions workflow deploys `main`; the
 build uses base path `/Majador/`, so never hard-code root-absolute URLs).
@@ -67,6 +68,19 @@ private key) live in `.env.local`, which is gitignored.
   PUBLIC by default: revoke that and grant `authenticated` only.
 - A migration that has already been run on the real database must not be
   edited; add a new one.
+- **Run before pushing.** A push to `main` deploys on its own. The app reads
+  every table each time it syncs, so code that expects a table the database
+  does not have yet shows a sync error on both phones until the migration is
+  run. Paste the migration first, then push.
+
+### Storage
+
+Project photos are files in the private bucket `majador-projects` (created in
+0006). Buckets and the policies on `storage.objects` are project-wide, so
+both carry the `majador` name, and every policy starts with
+`bucket_id = 'majador-projects'`. Photos are shown through signed links;
+deleting files goes through the Storage API (`supabase.storage...remove`),
+never through SQL on `storage.objects`.
 
 ### Edge Functions and secrets
 
@@ -80,6 +94,13 @@ deployed the same way as `majador-push`.
 
 ## PWA notes
 
+- Every drawer, the search screen, the photo viewer and the settings close on
+  the phone's Back button. A new layer gets this by calling `useBackToClose`
+  (or rendering `<BackToClose>`) from `src/lib/back.ts` while it is open.
+- Android paints its navigation bar and the gap behind the sliding keyboard
+  in the manifest's `background_color` / `theme_color` (`vite.config.ts`),
+  not in the page's colours. A changed manifest reaches an installed app
+  within a day or so, or at once by reinstalling.
 - `src/sw.ts` is the service worker (precache + push). It must always show a
   notification on a push event, or iOS revokes the subscription.
 - iOS only allows push when the app is opened from the home screen, and only

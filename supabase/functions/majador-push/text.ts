@@ -50,6 +50,21 @@ function oneLine(parts: string[]): string {
   return shown.join(', ') + (rest > 0 ? ` + ${rest} mere` : '')
 }
 
+/** A project's title says what it is, so it gets more room than a shopping item. */
+const PROJECT_MAX = 40
+
+/**
+ * "Maja tilføjede 2 projekter" / "Hæve-sænke-bord, Ny reol".
+ * Same shape as addedText: the title counts, the body is one short line.
+ */
+export function projectAddedText(name: string, titles: string[]): { title: string; body: string } {
+  const count = titles.length
+  return {
+    title: `${name} tilføjede ${count} ${count === 1 ? 'projekt' : 'projekter'}`,
+    body: oneLine(titles.map((title) => shorten(title, PROJECT_MAX))),
+  }
+}
+
 export type AddedMovie = { title: string; kind: 'movie' | 'series'; rating?: number | null }
 
 /**

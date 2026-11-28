@@ -1,4 +1,7 @@
 import { useEffect, useState, useSyncExternalStore, type FormEvent } from 'react'
+import RatingPicker from './RatingPicker'
+import { BackToClose, useBackToClose } from './lib/back'
+import { formatRating } from './lib/format'
 import { posterUrl, searchTmdb, type Match } from './lib/tmdb'
 import {
   addMovie,
@@ -11,9 +14,6 @@ import {
   type Movie,
   type MovieKind,
 } from './lib/store'
-
-/** 8.5 -> "8,5", 9 -> "9". */
-const formatRating = (n: number) => n.toLocaleString('da-DK', { maximumFractionDigits: 1 })
 
 const placeLabel = (id: string | null) => PLACES.find((p) => p.id === id)?.label ?? null
 const kindLabel = (kind: MovieKind) => (kind === 'series' ? 'Serie' : 'Film')
@@ -80,6 +80,7 @@ export default function Movies({ userId, searching, onCloseSearch }: Props) {
 
       {searching && (
         <div className="search" role="dialog" aria-modal="true" aria-label="Søg i film og serier">
+          <BackToClose onClose={closeSearch} />
           <div className="search-inner">
             <div className="search-bar">
               <input
@@ -159,10 +160,6 @@ function MovieItem({ movie, people, onOpen }: ItemProps) {
 }
 
 type Info = Pick<Movie, 'summary' | 'poster_path' | 'year' | 'tmdb_id'>
-const NO_INFO: Info = { summary: null, poster_path: null, year: null, tmdb_id: null }
-
-const WHOLE = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-const TENTHS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
 
 type SheetProps = {
   /** The film being edited; undefined = adding a new one. */
@@ -175,17 +172,10 @@ type SheetProps = {
 
 /** Drawer with the form for adding a film, or for editing and rating one. */
 function MovieSheet({ movie, userId, others, addedBy, onClose }: SheetProps) {
+  useBackToClose(onClose)
   const mine = movie?.ratings[userId]
   const [title, setTitle] = useState(movie?.title ?? '')
-  // The rating is picked as a whole number with one tap; the decimal is an
-  // extra row that only shows when asked for (or when the rating has one).
-  const mineTenths = mine == null ? null : Math.round(mine * 10)
-  const [whole, setWhole] = useState<number | null>(
-    mineTenths === null ? null : Math.floor(mineTenths / 10),
-  )
-  const [tenth, setTenth] = useState(mineTenths === null ? 0 : mineTenths % 10)
-  const [decimals, setDecimals] = useState(tenth > 0)
-  const rating = whole === null ? null : whole === 10 ? 10 : (whole * 10 + tenth) / 10
+  const [rating, setRating] = useState<number | null>(mine ?? null)
   const [kind, setKind] = useState<MovieKind>(movie?.kind ?? 'movie')
   const [place, setPlace] = useState<string | null>(movie?.watched_on ?? null)
   const [description, setDescription] = useState(movie?.description ?? '')
@@ -319,12 +309,7 @@ function MovieSheet({ movie, userId, others, addedBy, onClose }: SheetProps) {
         {!looking && info.tmdb_id !== null && (
           <div className="match">
             {info.poster_path && <img className="poster" src={posterUrl(info.poster_path)} alt="" />}
-            <div>
-              <p className="hint">{info.summary ?? 'TMDB har intet resumé af denne titel.'}</p>
-              <button type="button" className="link more" onClick={() => setInfo(NO_INFO)}>
-                Fjern resumé og plakat
-              </button>
-            </div>
+            <p className="hint">{info.summary ?? 'TMDB har intet resumé af denne titel.'}</p>
           </div>
         )}
         {movie && info.tmdb_id === null && lookup === null && (
@@ -334,47 +319,14 @@ function MovieSheet({ movie, userId, others, addedBy, onClose }: SheetProps) {
         )}
 
         <div className="field">
-          <div className="field-head">
-            <span>
-              Din bedømmelse
-              {rating !== null && <b className="rating-value"> {formatRating(rating)}</b>}
-            </span>
-            {!decimals && (
-              <button type="button" className="link more" onClick={() => setDecimals(true)}>
-                Tilføj decimal
-              </button>
-            )}
-          </div>
-          <div className="rating-row" role="group" aria-label="Din bedømmelse fra 1 til 10">
-            {WHOLE.map((n) => (
-              <button
-                key={n}
-                type="button"
-                aria-pressed={whole === n}
-                onClick={() => {
-                  setWhole(n)
-                  setError(null)
-                }}
-              >
-                {n}
-              </button>
-            ))}
-          </div>
-          {decimals && (
-            <div className="rating-row decimals" role="group" aria-label="Decimal">
-              {TENTHS.map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  aria-pressed={whole !== null && whole < 10 && tenth === t}
-                  disabled={whole === null || whole === 10}
-                  onClick={() => setTenth(t)}
-                >
-                  ,{t}
-                </button>
-              ))}
-            </div>
-          )}
+          <span>Din bedømmelse</span>
+          <RatingPicker
+            value={rating}
+            onChange={(r) => {
+              setRating(r)
+              setError(null)
+            }}
+          />
         </div>
         {error && <p className="error">{error}</p>}
         {movie &&
@@ -396,7 +348,7 @@ function MovieSheet({ movie, userId, others, addedBy, onClose }: SheetProps) {
         </div>
 
         <label>
-          Hvor så I den? (valgfrit)
+          Hvor så I den?
           <button type="button" className="field-button" onClick={() => setPicking(true)}>
             <span className={place ? '' : 'placeholder'}>{placeLabel(place) ?? 'Vælg'}</span>
             <ChevronIcon />
@@ -404,7 +356,7 @@ function MovieSheet({ movie, userId, others, addedBy, onClose }: SheetProps) {
         </label>
 
         <label>
-          Hvad synes I? (valgfrit)
+          Hvad synes I?
           <textarea
             value={description}
             onChange={(e) => setDescription(e.target.value)}
@@ -458,6 +410,7 @@ function MovieSheet({ movie, userId, others, addedBy, onClose }: SheetProps) {
             if (e.target === e.currentTarget) setPicking(false)
           }}
         >
+          <BackToClose onClose={() => setPicking(false)} />
           <div className="drawer" role="dialog" aria-modal="true" aria-labelledby="place-title">
             <h2 id="place-title">Hvor så I den?</h2>
             <ul className="options">

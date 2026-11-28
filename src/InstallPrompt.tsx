@@ -1,4 +1,5 @@
 import { useState, useSyncExternalStore } from 'react'
+import { BackToClose } from './lib/back'
 import { canPromptInstall, isIos, promptInstall, subscribeInstall } from './lib/install'
 import { isInstalled } from './lib/push'
 
@@ -31,6 +32,7 @@ export default function InstallPrompt() {
 
   return (
     <div className="sheet-backdrop" role="dialog" aria-modal="true" aria-labelledby="install-title">
+      <BackToClose onClose={dismiss} />
       <div className="sheet">
         <img className="sheet-icon" src={`${import.meta.env.BASE_URL}icon-192.png`} alt="" />
         <h2 id="install-title">Installér MajaDor</h2>

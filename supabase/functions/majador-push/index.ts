@@ -14,9 +14,9 @@
 
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import webpush from 'npm:web-push@3'
-import { addedText, movieAddedText } from './text.ts'
+import { addedText, movieAddedText, projectAddedText } from './text.ts'
 
-// "Vare tilføjet" / "film tilføjet": what the same person added within this
+// "Vare tilføjet" / "film tilføjet" / "projekt tilføjet": what the same person added within this
 // window is counted into one notification, which replaces the previous one on
 // the phone.
 const ADDED_WINDOW_MS = 10 * 60 * 1000
@@ -171,6 +171,42 @@ Deno.serve(async (req) => {
       },
       targets: 'push_targets_others',
       options: { TTL: 24 * 60 * 60, urgency: 'low', topic: 'film-tilfojet' },
+    }
+  } else if (body.type === 'project.added') {
+    // Same idea again: the projects the app just sent plus everything the
+    // caller added in the last few minutes, as long as it is not finished.
+    const ids: string[] = Array.isArray(body.ids)
+      ? body.ids.filter((id: unknown) => typeof id === 'string' && UUID.test(id)).slice(0, 50)
+      : []
+    const mine = () =>
+      db
+        .from('projects')
+        .select('id, title, added_at')
+        .eq('added_by', user.id)
+        .is('done_at', null)
+        .limit(50)
+    const since = new Date(Date.now() - ADDED_WINDOW_MS).toISOString()
+    const [recent, named] = await Promise.all([
+      mine().gte('added_at', since),
+      ids.length ? mine().in('id', ids) : Promise.resolve({ data: [], error: null }),
+    ])
+    if (recent.error || named.error) {
+      return json({ error: (recent.error ?? named.error)!.message }, 500)
+    }
+    const projects = new Map<string, { id: string; title: string; added_at: string }>()
+    for (const row of [...(recent.data ?? []), ...(named.data ?? [])]) projects.set(row.id, row)
+    // Deleted again before we got here: nothing to tell.
+    if (projects.size === 0) return json({ sent: 0, failed: 0, removed: 0 })
+    const newestFirst = [...projects.values()].sort((a, b) => b.added_at.localeCompare(a.added_at))
+
+    message = {
+      payload: {
+        ...projectAddedText(member.display_name, newestFirst.map((p) => p.title)),
+        tag: 'projekt-tilfojet',
+        silent: true,
+      },
+      targets: 'push_targets_others',
+      options: { TTL: 24 * 60 * 60, urgency: 'low', topic: 'projekt-tilfojet' },
     }
   } else {
     return json({ error: 'Unknown type' }, 400)

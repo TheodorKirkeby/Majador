@@ -3,7 +3,12 @@
 // Supabase and are not started here.
 
 import { expect, test } from '@playwright/test'
-import { addedText, movieAddedText, shorten } from '../supabase/functions/majador-push/text.ts'
+import {
+  addedText,
+  movieAddedText,
+  projectAddedText,
+  shorten,
+} from '../supabase/functions/majador-push/text.ts'
 import { rank, type TmdbResult } from '../supabase/functions/majador-tmdb/rank.ts'
 
 test.describe('notification text', () => {
@@ -44,6 +49,26 @@ test.describe('notification text', () => {
         { title: 'Dark', kind: 'series', rating: null },
       ]),
     ).toEqual({ title: 'Maja tilføjede 2 titler', body: 'Dune (8), Dark' })
+  })
+})
+
+test.describe('project notification text', () => {
+  test('counts in the title, the titles on one line with room for a full name', () => {
+    expect(projectAddedText('Maja', ['Hæve-sænke-bord til kontoret'])).toEqual({
+      title: 'Maja tilføjede 1 projekt',
+      body: 'Hæve-sænke-bord til kontoret',
+    })
+    expect(projectAddedText('Maja', ['Ny reol', 'Mal entréen'])).toEqual({
+      title: 'Maja tilføjede 2 projekter',
+      body: 'Ny reol, Mal entréen',
+    })
+    const long = projectAddedText('Maja', [
+      'Byg et højbed til køkkenhaven af de gamle terrassebrædder',
+      'Ny reol',
+      'Mal entréen',
+    ])
+    expect(long.body).toMatch(/…/)
+    expect(long.body.length).toBeLessThan(80)
   })
 })
 

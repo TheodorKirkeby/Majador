@@ -23,8 +23,14 @@ export default defineConfig(({ command, isPreview }) => ({
         lang: 'da',
         display: 'standalone',
         orientation: 'portrait',
-        background_color: '#f4faf5',
-        theme_color: '#f4faf5',
+        // Android paints its navigation bar, the splash screen and the gap
+        // that shows while the keyboard slides up in these colours. A manifest
+        // holds one colour, not one per theme, so it is the dark theme's
+        // background: a dark bar under the light theme is far less glaring
+        // than a white one under the dark theme. (The status bar does follow
+        // the theme, through the theme-color tags in index.html.)
+        background_color: '#0d1410',
+        theme_color: '#0d1410',
         icons: [
           { src: 'icon-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'icon-512.png', sizes: '512x512', type: 'image/png' },
