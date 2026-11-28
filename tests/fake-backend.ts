@@ -175,6 +175,14 @@ async function install(page: Page): Promise<FakeBackend> {
       ])
     }
 
+    if (table === 'movie_ratings' && method === 'DELETE') {
+      const eq = (column: string) => url.searchParams.get(column)?.replace(/^eq\./, '')
+      db.ratings = db.ratings.filter(
+        (x) => x.movie_id !== eq('movie_id') || x.user_id !== eq('user_id'),
+      )
+      return reply(204)
+    }
+
     if (table === 'movie_ratings' && method === 'POST') {
       const r = body() as unknown as Rating
       db.ratings = db.ratings.filter((x) => x.movie_id !== r.movie_id || x.user_id !== r.user_id)

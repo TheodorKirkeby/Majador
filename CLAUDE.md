@@ -92,6 +92,26 @@ Function names and secrets are project-wide, so they are prefixed:
 (summary, poster, year). Its key is the secret `MAJADOR_TMDB_KEY`; it is
 deployed the same way as `majador-push`.
 
+## Movement
+
+Screens move into each other, but nothing waits for an animation before
+saving or showing data, and with "reduce motion" on the phone everything
+simply switches. The pieces are in `src/lib/motion.ts`, the timings and
+keyframes under "Movement" in `src/index.css`:
+
+- `transition(move, update)` slides between the bottom menu's pages and the
+  two tabs at the top of a page (a browser view transition).
+- `useClosing(onClose)` gives a drawer, the search screen or the photo viewer
+  its exit animation; put the flag on the element as `data-closing`. A layer
+  whose closing removes the thing it shows (delete) does the removal in that
+  `onClose`, after the animation.
+- `useFresh(ids)` marks rows added after a list was first shown, so only
+  those animate in.
+
+While a page slides, the part that moves does not take touches (about a
+fifth of a second). A test that drags with the mouse right after changing
+page must first wait for `html` to lose its `data-vt` attribute.
+
 ## PWA notes
 
 - Every drawer, the search screen, the photo viewer and the settings close on

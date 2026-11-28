@@ -14,6 +14,20 @@ async function openAddForm(page: Page) {
   return page.getByRole('dialog', { name: 'Tilføj projekt' })
 }
 
+/** Drags a list row sideways, like a finger swipe. */
+async function swipe(page: Page, row: Locator, dx: number) {
+  // A list that is still sliding into place does not take touches.
+  await expect(page.locator('html')).not.toHaveAttribute('data-vt')
+  const box = (await row.boundingBox())!
+  const x = box.x + box.width / 2
+  const y = box.y + box.height / 2
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + dx / 4, y, { steps: 3 })
+  await page.mouse.move(x + dx, y, { steps: 8 })
+  await page.mouse.up()
+}
+
 /** Picks a photo in the form, as if from the phone's gallery. */
 async function addPhoto(form: Locator, name = 'bord.png') {
   await form.locator('input[type=file]').setInputFiles({ name, mimeType: 'image/png', buffer: PIXEL })
@@ -65,6 +79,7 @@ test('a photo is shrunk to a JPEG, uploaded and shown on the project', async ({
   await form.getByRole('button', { name: 'Tilføj', exact: true }).click()
   const row = page.locator('.project', { hasText: 'krog til cyklen' })
   await expect(row.locator('img.thumb')).toBeVisible()
+  await expect(form).toBeHidden()
 
   await expect.poll(() => backend.images.length).toBe(1)
   const id = backend.projects[0].id
@@ -169,7 +184,11 @@ test('a finished project moves to "Færdige", and can be moved back', async ({
   await expect.poll(() => backend.projects[0].done_at).toBeNull()
 })
 
-test('deleting a project takes two taps and removes its photos', async ({ page, backend, login }) => {
+test('deleting from the form asks first, then removes the project and its photos', async ({
+  page,
+  backend,
+  login,
+}) => {
   const desk = project('Hæve-sænke-bord', { added_by: MAJA.id })
   backend.projects.push(desk)
   photo(backend, desk)
@@ -179,9 +198,85 @@ test('deleting a project takes two taps and removes its photos', async ({ page, 
 
   const form = page.getByRole('dialog', { name: 'Projekt', exact: true })
   await form.getByRole('button', { name: 'Slet' }).click()
+  const confirm = page.getByRole('alertdialog', { name: 'Slet projektet?' })
+  await expect(confirm).toContainText('“Hæve-sænke-bord” og dets billeder slettes for jer begge.')
   expect(backend.projects).toHaveLength(1)
-  await form.getByRole('button', { name: 'Tryk igen for at slette' }).click()
+  await confirm.getByRole('button', { name: 'Slet' }).click()
 
+  await expect(page.getByText('Ingen projekter endnu')).toBeVisible()
+  await expect(form).toBeHidden()
+  await expect.poll(() => backend.projects).toEqual([])
+  expect(backend.images).toEqual([])
+  expect(backend.files).toEqual([])
+})
+
+test('swiping right finishes a project, and undo brings it back', async ({ page, backend, login }) => {
+  backend.projects.push(project('Mal entréen'))
+  await login()
+  await openProjects(page)
+  await swipe(page, page.locator('.swipe-row', { hasText: 'Mal entréen' }), 250)
+
+  await expect(page.getByText('Færdig: Mal entréen')).toBeVisible()
+  await expect(page.getByText('Ingen projekter endnu')).toBeVisible()
+  await expect.poll(() => backend.projects[0].done_by).toBe(THEODOR.id)
+  // The swipe is not also a tap: the project's form stays shut.
+  await expect(page.getByRole('dialog', { name: 'Projekt', exact: true })).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Færdige' }).click()
+  await expect(page.locator('.project', { hasText: 'Mal entréen' })).toBeVisible()
+
+  await page.getByRole('button', { name: /Skal laves/ }).click()
+  await page.getByRole('button', { name: 'Fortryd' }).click()
+  await expect(page.locator('.project', { hasText: 'Mal entréen' })).toBeVisible()
+  await expect.poll(() => backend.projects[0].done_at).toBeNull()
+})
+
+test('swiping right on a finished project puts it back on the list', async ({
+  page,
+  backend,
+  login,
+}) => {
+  backend.projects.push(project('Mal entréen', { done_at: '2026-11-20T10:00:00Z', done_by: MAJA.id }))
+  await login()
+  await openProjects(page)
+  await page.getByRole('button', { name: 'Færdige' }).click()
+  await swipe(page, page.locator('.swipe-row', { hasText: 'Mal entréen' }), 250)
+
+  await expect(page.getByText('Tilbage på listen: Mal entréen')).toBeVisible()
+  await expect.poll(() => backend.projects[0].done_at).toBeNull()
+  await expect(page.getByRole('button', { name: 'Skal laves (1)' })).toBeVisible()
+})
+
+test('swiping left asks before deleting: no keeps the project, yes removes it', async ({
+  page,
+  backend,
+  login,
+}) => {
+  const desk = project('Hæve-sænke-bord')
+  backend.projects.push(desk)
+  photo(backend, desk)
+  await login()
+  await openProjects(page)
+  const row = page.locator('.swipe-row', { hasText: 'Hæve-sænke-bord' })
+  const confirm = page.getByRole('alertdialog', { name: 'Slet projektet?' })
+
+  await swipe(page, row, -250)
+  await expect(confirm).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Projekt', exact: true })).toHaveCount(0)
+  await confirm.getByRole('button', { name: 'Annuller' }).click()
+  await expect(confirm).toBeHidden()
+  await expect(row).toBeVisible()
+  expect(backend.projects).toHaveLength(1)
+
+  // The Back button is a no as well.
+  await swipe(page, row, -250)
+  await expect(confirm).toBeVisible()
+  await page.goBack()
+  await expect(confirm).toBeHidden()
+  await expect(row).toBeVisible()
+
+  await swipe(page, row, -250)
+  await confirm.getByRole('button', { name: 'Slet' }).click()
   await expect(page.getByText('Ingen projekter endnu')).toBeVisible()
   await expect.poll(() => backend.projects).toEqual([])
   expect(backend.images).toEqual([])

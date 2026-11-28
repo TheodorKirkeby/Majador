@@ -132,6 +132,70 @@ test('the bottom menu switches between shopping, films and projects', async ({ p
   await expect(page.getByRole('button', { name: 'Søg i film og serier' })).toBeHidden()
 })
 
+test('pages slide the way the tab lies, and only as a fresh screen is shown', async ({
+  page,
+  backend,
+  login,
+}) => {
+  backend.items.push({
+    id: 'aaaaaaaa-0000-4000-8000-000000000003',
+    text: 'kaffe',
+    added_by: THEODOR.id,
+    added_at: new Date().toISOString(),
+    bought_at: null,
+    bought_by: null,
+  })
+  // Notes which way each screen change was animated.
+  await page.addInitScript(() => {
+    const moves: string[] = []
+    Object.assign(window, { moves })
+    const start = document.startViewTransition.bind(document)
+    document.startViewTransition = ((update: () => void) => {
+      moves.push(document.documentElement.dataset.vt ?? '')
+      return start(update)
+    }) as typeof document.startViewTransition
+  })
+  await login()
+  const menu = page.getByRole('navigation', { name: 'Sider' })
+  const moves = () => page.evaluate(() => (window as unknown as { moves: string[] }).moves)
+
+  await menu.getByRole('button', { name: 'Projekter' }).click()
+  await expect(page.getByText('Ingen projekter endnu')).toBeVisible()
+  await menu.getByRole('button', { name: 'Film' }).click()
+  await expect(page.getByText('Ingen film eller serier endnu')).toBeVisible()
+  await menu.getByRole('button', { name: 'Indkøb' }).click()
+  await page.getByRole('button', { name: 'Købt', exact: true }).click()
+  await expect(page.getByText('Intet er købt endnu')).toBeVisible()
+  await page.getByRole('button', { name: /Skal købes/ }).click()
+  await expect(page.locator('.items')).toContainText('kaffe')
+  // The tab that is already showing: nothing to animate.
+  await page.getByRole('button', { name: /Skal købes/ }).click()
+  await menu.getByRole('button', { name: 'Indkøb' }).click()
+  await page.getByRole('button', { name: 'Indstillinger' }).click()
+  await expect(page.getByRole('heading', { name: 'Denne enhed' })).toBeVisible()
+
+  expect(await moves()).toEqual(['forward', 'back', 'back', 'sub-forward', 'sub-back', 'fade'])
+  // Once it is over, nothing is left behind that could put a drawer behind the menu.
+  await expect(page.locator('html')).not.toHaveAttribute('data-vt')
+})
+
+test('with "reduce motion" on the phone, screens switch without animation', async ({ page, login }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.addInitScript(() => {
+    document.startViewTransition = (() => {
+      throw new Error('animated')
+    }) as typeof document.startViewTransition
+  })
+  await login()
+  await page.getByRole('navigation', { name: 'Sider' }).getByRole('button', { name: 'Film' }).click()
+  await expect(page.getByText('Ingen film eller serier endnu')).toBeVisible()
+
+  // Drawers close at once too.
+  await page.getByRole('button', { name: 'Tilføj film eller serie' }).click()
+  await page.getByRole('button', { name: 'Annuller' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+})
+
 test('settings open from the gear and the menu leads back out', async ({ page, login }) => {
   await login()
   await page.getByRole('button', { name: 'Indstillinger' }).click()

@@ -7,6 +7,7 @@ import Projects from './Projects'
 import Settings from './Settings'
 import ShoppingList from './ShoppingList'
 import { BackToClose } from './lib/back'
+import { transition } from './lib/motion'
 import { getSnapshot, startStore, stopStore, subscribe } from './lib/store'
 
 export default function App() {
@@ -48,6 +49,8 @@ function Brand() {
 }
 
 type Page = 'shopping' | 'movies' | 'projects'
+/** Left to right, as in the bottom menu: decides which way a page slides in. */
+const PAGES: Page[] = ['shopping', 'movies', 'projects']
 
 function Home({ session }: { session: Session }) {
   const [page, setPage] = useState<Page>('shopping')
@@ -66,11 +69,28 @@ function Home({ session }: { session: Session }) {
   const toDo = projects.filter((p) => !p.done_at).length
 
   function go(to: Page) {
-    setPage(to)
-    setSettings(false)
-    setSearching(false)
-    window.scrollTo(0, 0)
+    if (to === page && !settings) return window.scrollTo(0, 0)
+    const move = settings ? 'fade' : PAGES.indexOf(to) > PAGES.indexOf(page) ? 'forward' : 'back'
+    transition(move, () => {
+      setPage(to)
+      setSettings(false)
+      setSearching(false)
+      window.scrollTo(0, 0)
+    })
   }
+
+  // The two tabs at the top of a page: the list slides the way the tab lies.
+  function showShop(view: 'list' | 'bought') {
+    if (view !== shopView) transition(view === 'bought' ? 'sub-forward' : 'sub-back', () => setShopView(view))
+  }
+
+  function showProjects(view: 'todo' | 'done') {
+    if (view !== projectView) {
+      transition(view === 'done' ? 'sub-forward' : 'sub-back', () => setProjectView(view))
+    }
+  }
+
+  const toggleSettings = () => transition('fade', () => setSettings((open) => !open))
 
   return (
     <main className="app">
@@ -90,7 +110,7 @@ function Home({ session }: { session: Session }) {
           <button
             className="icon-button"
             aria-label={settings ? 'Luk indstillinger' : 'Indstillinger'}
-            onClick={() => setSettings(!settings)}
+            onClick={toggleSettings}
           >
             {settings ? <CloseIcon /> : <GearIcon />}
           </button>
@@ -99,7 +119,7 @@ function Home({ session }: { session: Session }) {
 
       {settings ? (
         <>
-          <BackToClose onClose={() => setSettings(false)} />
+          <BackToClose onClose={() => transition('fade', () => setSettings(false))} />
           <Settings
             session={session}
             onLogout={async () => {
@@ -109,38 +129,42 @@ function Home({ session }: { session: Session }) {
           />
         </>
       ) : (
-        <>
+        // .page slides when the bottom menu changes page, .view when one of
+        // the two tabs at the top is picked (see "Movement" in index.css).
+        <div className="page">
           {page === 'shopping' && (
             <nav className="tabs" aria-label="Indkøbsliste">
-              <button aria-pressed={shopView === 'list'} onClick={() => setShopView('list')}>
+              <button aria-pressed={shopView === 'list'} onClick={() => showShop('list')}>
                 Skal købes{toBuy > 0 ? ` (${toBuy})` : ''}
               </button>
-              <button aria-pressed={shopView === 'bought'} onClick={() => setShopView('bought')}>
+              <button aria-pressed={shopView === 'bought'} onClick={() => showShop('bought')}>
                 Købt
               </button>
             </nav>
           )}
           {page === 'projects' && (
             <nav className="tabs" aria-label="Projekter">
-              <button aria-pressed={projectView === 'todo'} onClick={() => setProjectView('todo')}>
+              <button aria-pressed={projectView === 'todo'} onClick={() => showProjects('todo')}>
                 Skal laves{toDo > 0 ? ` (${toDo})` : ''}
               </button>
-              <button aria-pressed={projectView === 'done'} onClick={() => setProjectView('done')}>
+              <button aria-pressed={projectView === 'done'} onClick={() => showProjects('done')}>
                 Færdige
               </button>
             </nav>
           )}
           {error && <p className="banner error-banner">Kunne ikke synkronisere: {error}</p>}
-          {page === 'shopping' && <ShoppingList view={shopView} />}
-          {page === 'movies' && (
-            <Movies
-              userId={userId}
-              searching={searching}
-              onCloseSearch={() => setSearching(false)}
-            />
-          )}
-          {page === 'projects' && <Projects view={projectView} />}
-        </>
+          <div className="view">
+            {page === 'shopping' && <ShoppingList view={shopView} />}
+            {page === 'movies' && (
+              <Movies
+                userId={userId}
+                searching={searching}
+                onCloseSearch={() => setSearching(false)}
+              />
+            )}
+            {page === 'projects' && <Projects view={projectView} />}
+          </div>
+        </div>
       )}
 
       <nav className="bottom-nav" aria-label="Sider">

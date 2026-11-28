@@ -60,6 +60,13 @@ body {
   gap: 16px;
 }
 
+.page,
+.view {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
 .brand {
   display: flex;
   align-items: center;
@@ -146,6 +153,20 @@ button {
 
 button:disabled {
   opacity: 0.5;
+}
+
+/* With Android's tap highlight turned off, this is what answers a press. */
+button {
+  transition: transform 90ms ease;
+}
+
+button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+button.danger {
+  background: var(--danger);
+  color: #fff;
 }
 
 button.link {
@@ -256,6 +277,7 @@ button.link {
 }
 
 .tabs {
+  position: relative;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 4px;
@@ -264,29 +286,55 @@ button.link {
   border-radius: 12px;
 }
 
+/* The light pill behind the chosen half; it slides when the other is picked. */
+.tabs::before {
+  content: '';
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc((100% - 12px) / 2);
+  border-radius: 9px;
+  background: var(--card);
+  transition: transform 200ms cubic-bezier(0.3, 0, 0.1, 1);
+}
+
+.tabs:has(> button:nth-of-type(2)[aria-pressed='true'])::before {
+  transform: translateX(calc(100% + 4px));
+}
+
 .tabs button {
+  position: relative;
   background: none;
   color: var(--muted);
   font-weight: 500;
   padding: 9px;
   border-radius: 9px;
+  transition:
+    color 150ms ease,
+    transform 90ms ease;
 }
 
 .tabs button[aria-pressed='true'] {
-  background: var(--card);
   color: var(--ink);
   font-weight: 600;
 }
 
 /* Shopping list */
 .items {
+  --row-gap: 8px;
   list-style: none;
   margin: 0;
   /* Room for the fixed add bar so the last item is never hidden behind it. */
   padding: 0 0 72px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--row-gap);
+}
+
+/* A row that was just added (see useFresh). */
+.items > .fresh {
+  animation: row-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .swipe-row {
@@ -417,6 +465,22 @@ button.link {
   font-weight: 500;
 }
 
+.bottom-nav button {
+  transition: color 150ms ease;
+}
+
+.bottom-nav button:active:not(:disabled) {
+  transform: none;
+}
+
+.bottom-nav svg {
+  transition: transform 120ms ease;
+}
+
+.bottom-nav button:active svg {
+  transform: scale(0.88);
+}
+
 .bottom-nav button[aria-current='page'] {
   color: var(--accent-text);
   font-weight: 600;
@@ -436,6 +500,10 @@ button.link {
   color: var(--ink);
   font-weight: 400;
   text-align: left;
+}
+
+.movie:active:not(:disabled) {
+  transform: scale(0.985);
 }
 
 .movie-main,
@@ -690,7 +758,15 @@ button.link {
   text-align: center;
 }
 
-button.link.more {
+/* A field's label with a small action to its right ("Fjern bedømmelse"). */
+.field-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.field-head button.link.more {
   padding: 0;
 }
 
@@ -699,6 +775,18 @@ button.link.more {
   padding: 4px 0;
   font-size: 0.9rem;
   text-decoration: underline;
+}
+
+/* In the project list the swipe row is the card; the button only fills it. */
+.swipe-content > .project {
+  padding: 2px 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+
+.swipe-content > .project:active:not(:disabled) {
+  transform: none;
 }
 
 /* Projects: the first photo in the list, the photo grid in the drawer and
@@ -986,4 +1074,198 @@ button.link.danger {
   color: var(--bg);
   font-weight: 700;
   padding: 8px 12px;
+}
+
+/* ── Movement ───────────────────────────────────────────────────────────────
+   Short and out of the way: nothing here delays an action, and every exit is
+   quicker than its entrance. The closing times go with CLOSE_MS in
+   src/lib/motion.ts. */
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes backdrop-in {
+  from {
+    background-color: transparent;
+  }
+}
+
+@keyframes backdrop-out {
+  to {
+    background-color: transparent;
+  }
+}
+
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(72px);
+  }
+}
+
+@keyframes sheet-out {
+  to {
+    opacity: 0;
+    transform: translateY(72px);
+  }
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+@keyframes row-in {
+  from {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.98);
+  }
+}
+
+@keyframes zoom-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+
+/* Drawers come up from the bottom while the page behind dims. */
+.sheet-backdrop {
+  animation: backdrop-in 200ms ease;
+}
+
+.sheet-backdrop > .drawer,
+.sheet-backdrop > .sheet {
+  animation: sheet-in 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.sheet-backdrop[data-closing] {
+  animation: backdrop-out 160ms ease forwards;
+  pointer-events: none;
+}
+
+.sheet-backdrop[data-closing] > .drawer,
+.sheet-backdrop[data-closing] > .sheet {
+  animation: sheet-out 160ms ease-in forwards;
+}
+
+.search {
+  animation: rise-in 180ms ease-out;
+}
+
+.viewer {
+  animation: fade-in 160ms ease;
+}
+
+.viewer img {
+  animation: zoom-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.search[data-closing],
+.viewer[data-closing] {
+  animation: fade-out 160ms ease forwards;
+  pointer-events: none;
+}
+
+.toast {
+  animation: rise-in 180ms ease-out;
+}
+
+/* Changing page (see transition() in src/lib/motion.ts). The browser animates
+   from a picture of the old screen to the new one. Only while that runs does
+   the moving part get a name: a name makes an element a layer of its own,
+   which the rest of the time would put the drawers behind the bottom menu. */
+html[data-vt='forward'] .page,
+html[data-vt='back'] .page,
+html[data-vt='sub-forward'] .view,
+html[data-vt='sub-back'] .view {
+  view-transition-name: slide;
+}
+
+/* What is part of the animation cannot be tapped while it runs. For a slide
+   that is only the part that moves: the rest of the screen (the bottom menu,
+   the top bar, the tabs) is left out of the picture, so it stays live and a
+   quick second tap on the menu is never lost. */
+html[data-vt]:not([data-vt='fade']) {
+  view-transition-name: none;
+}
+
+/* The moving part is drawn on top of everything. Cut it off where the bottom
+   menu starts, or a long list would slide across the menu. */
+html[data-vt]:not([data-vt='fade'])::view-transition {
+  bottom: calc(env(safe-area-inset-bottom) + var(--nav-h));
+  overflow: clip;
+}
+
+::view-transition-group(*),
+::view-transition-old(*),
+::view-transition-new(*) {
+  animation-duration: 220ms;
+  animation-timing-function: cubic-bezier(0.3, 0, 0.1, 1);
+}
+
+@keyframes slide-out-left {
+  to {
+    opacity: 0;
+    transform: translateX(-100%);
+  }
+}
+
+@keyframes slide-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(100%);
+  }
+}
+
+@keyframes slide-out-right {
+  to {
+    opacity: 0;
+    transform: translateX(100%);
+  }
+}
+
+@keyframes slide-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-100%);
+  }
+}
+
+/* A tab to the right comes in from the right, pushing the old one out left. */
+html[data-vt$='forward']::view-transition-old(slide) {
+  animation-name: slide-out-left;
+}
+
+html[data-vt$='forward']::view-transition-new(slide) {
+  animation-name: slide-in-right;
+}
+
+html[data-vt$='back']::view-transition-old(slide) {
+  animation-name: slide-out-right;
+}
+
+html[data-vt$='back']::view-transition-new(slide) {
+  animation-name: slide-in-left;
+}
+
+/* Less motion asked for on the phone: everything simply switches. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
 }

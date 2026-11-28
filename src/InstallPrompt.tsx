@@ -1,6 +1,7 @@
 import { useState, useSyncExternalStore } from 'react'
 import { BackToClose } from './lib/back'
 import { canPromptInstall, isIos, promptInstall, subscribeInstall } from './lib/install'
+import { useClosing } from './lib/motion'
 import { isInstalled } from './lib/push'
 
 const DISMISSED_KEY = 'majador-install-dismissed'
@@ -18,20 +19,25 @@ export default function InstallPrompt() {
   const canPrompt = useSyncExternalStore(subscribeInstall, canPromptInstall)
   const [closed, setClosed] = useState(wasDismissed)
   const [installed, setInstalled] = useState(false)
-
-  if (isInstalled || closed) return null
-
-  function dismiss() {
+  const [closing, dismiss] = useClosing(() => {
     try {
       sessionStorage.setItem(DISMISSED_KEY, '1')
     } catch {
       // Private mode: it just shows again next time.
     }
     setClosed(true)
-  }
+  })
+
+  if (isInstalled || closed) return null
 
   return (
-    <div className="sheet-backdrop" role="dialog" aria-modal="true" aria-labelledby="install-title">
+    <div
+      className="sheet-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="install-title"
+      data-closing={closing || undefined}
+    >
       <BackToClose onClose={dismiss} />
       <div className="sheet">
         <img className="sheet-icon" src={`${import.meta.env.BASE_URL}icon-192.png`} alt="" />

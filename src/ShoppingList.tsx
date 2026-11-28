@@ -1,6 +1,9 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore, type FormEvent } from 'react'
 import SwipeRow from './SwipeRow'
+import Toast from './Toast'
 import { shortDate } from './lib/format'
+import { useFresh } from './lib/motion'
+import { useUndo } from './lib/undo'
 import {
   addItem,
   getSnapshot,
@@ -27,13 +30,11 @@ function age(iso: string, now: Date): string {
   return shortDate(iso, now)
 }
 
-type Undo = { message: string; run: () => void }
-
 export default function ShoppingList({ view }: { view: 'list' | 'bought' }) {
   const { items, members, status, pending } = useSyncExternalStore(subscribe, getSnapshot)
   const [text, setText] = useState('')
-  const [undo, setUndo] = useState<Undo | null>(null)
-  const undoTimer = useRef<number | undefined>(undefined)
+  const { undo, offer: offerUndo, take: takeUndo } = useUndo()
+  const fresh = useFresh(items.map((i) => i.id))
   // "i dag"/"3 dage" labels are relative to this; refreshed whenever the app
   // comes back to the foreground so they are right after midnight.
   const [now, setNow] = useState(() => new Date())
@@ -65,14 +66,6 @@ export default function ShoppingList({ view }: { view: 'list' | 'bought' }) {
     if (active.length > 0) nav.setAppBadge?.(active.length).catch(() => {})
     else nav.clearAppBadge?.().catch(() => {})
   }, [active.length])
-
-  useEffect(() => () => window.clearTimeout(undoTimer.current), [])
-
-  function offerUndo(next: Undo) {
-    window.clearTimeout(undoTimer.current)
-    setUndo(next)
-    undoTimer.current = window.setTimeout(() => setUndo(null), 6000)
-  }
 
   function submit(e: FormEvent) {
     e.preventDefault()
@@ -121,6 +114,7 @@ export default function ShoppingList({ view }: { view: 'list' | 'bought' }) {
             view === 'list' ? (
               <SwipeRow
                 key={item.id}
+                fresh={fresh.has(item.id)}
                 right={{ label: 'Købt', tone: 'ok', onCommit: () => markBought(item) }}
                 left={{ label: 'Slet', tone: 'danger', onCommit: () => remove(item) }}
               >
@@ -148,21 +142,7 @@ export default function ShoppingList({ view }: { view: 'list' | 'bought' }) {
       )}
 
       <div className="dock">
-        {undo && (
-          <div className="toast" role="status">
-            <span>{undo.message}</span>
-            <button
-              className="link"
-              onClick={() => {
-                undo.run()
-                window.clearTimeout(undoTimer.current)
-                setUndo(null)
-              }}
-            >
-              Fortryd
-            </button>
-          </div>
-        )}
+        {undo && <Toast undo={undo} onUndo={takeUndo} />}
         {view === 'list' && (
           <form className="add" onSubmit={submit}>
             <input

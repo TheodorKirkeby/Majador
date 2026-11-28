@@ -1,7 +1,8 @@
-import { useEffect, useState, useSyncExternalStore, type FormEvent } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react'
 import RatingPicker from './RatingPicker'
 import { BackToClose, useBackToClose } from './lib/back'
 import { formatRating } from './lib/format'
+import { useClosing, useFresh } from './lib/motion'
 import { posterUrl, searchTmdb, type Match } from './lib/tmdb'
 import {
   addMovie,
@@ -10,6 +11,7 @@ import {
   rateMovie,
   removeMovie,
   subscribe,
+  unrateMovie,
   updateMovie,
   type Movie,
   type MovieKind,
@@ -48,10 +50,11 @@ export default function Movies({ userId, searching, onCloseSearch }: Props) {
     return words.every((w) => text.includes(w))
   })
 
-  function closeSearch() {
+  const fresh = useFresh(movies.map((m) => m.id))
+  const [searchClosing, closeSearch] = useClosing(() => {
     setQuery('')
     onCloseSearch()
-  }
+  })
 
   return (
     <>
@@ -69,7 +72,13 @@ export default function Movies({ userId, searching, onCloseSearch }: Props) {
       ) : (
         <ul className="items">
           {sorted.map((movie) => (
-            <MovieItem key={movie.id} movie={movie} people={people} onOpen={setOpen} />
+            <MovieItem
+              key={movie.id}
+              movie={movie}
+              people={people}
+              fresh={fresh.has(movie.id)}
+              onOpen={setOpen}
+            />
           ))}
         </ul>
       )}
@@ -79,7 +88,13 @@ export default function Movies({ userId, searching, onCloseSearch }: Props) {
       </div>
 
       {searching && (
-        <div className="search" role="dialog" aria-modal="true" aria-label="Søg i film og serier">
+        <div
+          className="search"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Søg i film og serier"
+          data-closing={searchClosing || undefined}
+        >
           <BackToClose onClose={closeSearch} />
           <div className="search-inner">
             <div className="search-bar">
@@ -126,14 +141,20 @@ export default function Movies({ userId, searching, onCloseSearch }: Props) {
   )
 }
 
-type ItemProps = { movie: Movie; people: [string, string][]; onOpen: (id: string) => void }
+type ItemProps = {
+  movie: Movie
+  people: [string, string][]
+  /** Just added: it animates in. */
+  fresh?: boolean
+  onOpen: (id: string) => void
+}
 
 /** One film in the list (and in the search results). */
-function MovieItem({ movie, people, onOpen }: ItemProps) {
+function MovieItem({ movie, people, fresh, onOpen }: ItemProps) {
   const score = average(movie)
   const sub = [kindLabel(movie.kind), movie.year, placeLabel(movie.watched_on)].filter(Boolean)
   return (
-    <li>
+    <li className={fresh ? 'fresh' : undefined}>
       <button className="movie" onClick={() => onOpen(movie.id)}>
         {movie.poster_path && (
           <img className="poster" src={posterUrl(movie.poster_path)} alt="" loading="lazy" />
@@ -172,7 +193,14 @@ type SheetProps = {
 
 /** Drawer with the form for adding a film, or for editing and rating one. */
 function MovieSheet({ movie, userId, others, addedBy, onClose }: SheetProps) {
-  useBackToClose(onClose)
+  // Deleting waits until the drawer has closed: removing the film at once
+  // would pull the drawer away mid-animation.
+  const removeOnClose = useRef(false)
+  const [closing, close] = useClosing(() => {
+    if (removeOnClose.current && movie) removeMovie(movie.id)
+    onClose()
+  })
+  useBackToClose(close)
   const mine = movie?.ratings[userId]
   const [title, setTitle] = useState(movie?.title ?? '')
   const [rating, setRating] = useState<number | null>(mine ?? null)
@@ -235,7 +263,7 @@ function MovieSheet({ movie, userId, others, addedBy, onClose }: SheetProps) {
     e.preventDefault()
     // Someone else's film can be edited without rating it yet; otherwise a
     // rating is required.
-    if (rating === null && (!movie || mine != null)) {
+    if (rating === null && !movie) {
       setError('Vælg en bedømmelse fra 1 til 10.')
       return
     }
@@ -244,13 +272,22 @@ function MovieSheet({ movie, userId, others, addedBy, onClose }: SheetProps) {
       addMovie(details, rating!)
     } else {
       updateMovie(movie.id, details)
-      if (rating !== null && rating !== mine) rateMovie(movie.id, rating)
+      if (rating === null) {
+        // Taken back with "Fjern bedømmelse".
+        if (mine != null) unrateMovie(movie.id)
+      } else if (rating !== mine) {
+        rateMovie(movie.id, rating)
+      }
     }
-    onClose()
+    close()
   }
 
   return (
-    <div className="sheet-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div
+      className="sheet-backdrop"
+      data-closing={closing || undefined}
+      onClick={(e) => e.target === e.currentTarget && close()}
+    >
       <form
         className="drawer"
         role="dialog"
@@ -319,7 +356,16 @@ function MovieSheet({ movie, userId, others, addedBy, onClose }: SheetProps) {
         )}
 
         <div className="field">
-          <span>Din bedømmelse</span>
+          <div className="field-head">
+            <span>Din bedømmelse</span>
+            {/* A film on the list does not need a rating from both: one given
+                by mistake can be taken back. A new film needs its first. */}
+            {movie && rating !== null && (
+              <button type="button" className="link more" onClick={() => setRating(null)}>
+                Fjern bedømmelse
+              </button>
+            )}
+          </div>
           <RatingPicker
             value={rating}
             onChange={(r) => {
@@ -382,7 +428,7 @@ function MovieSheet({ movie, userId, others, addedBy, onClose }: SheetProps) {
           {movie ? 'Gem' : 'Tilføj'}
         </button>
         <div className="drawer-actions">
-          <button type="button" className="link" onClick={onClose}>
+          <button type="button" className="link" onClick={close}>
             Annuller
           </button>
           {movie && (
@@ -391,8 +437,8 @@ function MovieSheet({ movie, userId, others, addedBy, onClose }: SheetProps) {
               className="link danger"
               onClick={() => {
                 if (!confirmDelete) return setConfirmDelete(true)
-                removeMovie(movie.id)
-                onClose()
+                removeOnClose.current = true
+                close()
               }}
             >
               {confirmDelete ? 'Tryk igen for at slette' : 'Slet'}
@@ -402,37 +448,52 @@ function MovieSheet({ movie, userId, others, addedBy, onClose }: SheetProps) {
       </form>
 
       {picking && (
-        <div
-          className="sheet-backdrop"
-          onClick={(e) => {
-            // Don't let the tap fall through to the form's backdrop as well.
-            e.stopPropagation()
-            if (e.target === e.currentTarget) setPicking(false)
-          }}
-        >
-          <BackToClose onClose={() => setPicking(false)} />
-          <div className="drawer" role="dialog" aria-modal="true" aria-labelledby="place-title">
-            <h2 id="place-title">Hvor så I den?</h2>
-            <ul className="options">
-              {[{ id: null, label: 'Ikke angivet' }, ...PLACES].map((option) => (
-                <li key={option.id ?? 'none'}>
-                  <button
-                    type="button"
-                    aria-pressed={place === option.id}
-                    onClick={() => {
-                      setPlace(option.id)
-                      setPicking(false)
-                    }}
-                  >
-                    {option.label}
-                    {place === option.id && <span aria-hidden="true">✓</span>}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </div>
+        <PlacePicker place={place} onPick={setPlace} onClose={() => setPicking(false)} />
       )}
+    </div>
+  )
+}
+
+type PickerProps = {
+  place: string | null
+  onPick: (place: string | null) => void
+  onClose: () => void
+}
+
+/** Drawer on top of the film form: where it was watched. */
+function PlacePicker({ place, onPick, onClose }: PickerProps) {
+  const [closing, close] = useClosing(onClose)
+  useBackToClose(close)
+  return (
+    <div
+      className="sheet-backdrop"
+      data-closing={closing || undefined}
+      onClick={(e) => {
+        // Don't let the tap fall through to the form's backdrop as well.
+        e.stopPropagation()
+        if (e.target === e.currentTarget) close()
+      }}
+    >
+      <div className="drawer" role="dialog" aria-modal="true" aria-labelledby="place-title">
+        <h2 id="place-title">Hvor så I den?</h2>
+        <ul className="options">
+          {[{ id: null, label: 'Ikke angivet' }, ...PLACES].map((option) => (
+            <li key={option.id ?? 'none'}>
+              <button
+                type="button"
+                aria-pressed={place === option.id}
+                onClick={() => {
+                  onPick(option.id)
+                  close()
+                }}
+              >
+                {option.label}
+                {place === option.id && <span aria-hidden="true">✓</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
     </div>
   )
 }

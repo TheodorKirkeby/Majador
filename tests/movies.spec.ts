@@ -284,6 +284,58 @@ test('an existing rating opens as it was, and the slider moves it in whole numbe
   await expect.poll(() => backend.ratings.map((r) => r.rating)).toEqual([4.1])
 })
 
+test('a rating given by mistake can be taken back', async ({ page, backend, login }) => {
+  const dune = movie('Dune')
+  backend.movies.push(dune)
+  backend.ratings.push(
+    { movie_id: dune.id, user_id: MAJA.id, rating: 9 },
+    { movie_id: dune.id, user_id: THEODOR.id, rating: 6 },
+  )
+  await login()
+  await openFilms(page)
+  const row = page.locator('.movie', { hasText: 'Dune' })
+  await expect(row.locator('.movie-score')).toHaveText('7,5')
+  await row.click()
+
+  const form = page.getByRole('dialog', { name: 'Film eller serie' })
+  const value = form.locator('.rating-value')
+  const takeBack = form.getByRole('button', { name: 'Fjern bedømmelse' })
+  await expect(value).toHaveText('6')
+  await takeBack.click()
+  await expect(value).toHaveText('–')
+  // Nothing left to take back, and nothing is saved before "Gem".
+  await expect(takeBack).toBeHidden()
+  expect(backend.ratings).toHaveLength(2)
+  await form.getByRole('button', { name: 'Gem' }).click()
+
+  // Back to "only Maja has seen it": her rating alone is the score.
+  await expect(row).toContainText('Theodor –')
+  await expect(row.locator('.movie-score')).toHaveText('9')
+  await expect
+    .poll(() => backend.ratings)
+    .toEqual([{ movie_id: dune.id, user_id: MAJA.id, rating: 9 }])
+
+  // It can be rated again later.
+  await expect(form).toBeHidden()
+  await row.click()
+  await expect(value).toHaveText('–')
+  await expect(takeBack).toBeHidden()
+  await rate(page, 8)
+  await form.getByRole('button', { name: 'Gem' }).click()
+  await expect(row).toContainText('Theodor 8')
+  await expect
+    .poll(() => backend.ratings)
+    .toContainEqual({ movie_id: dune.id, user_id: THEODOR.id, rating: 8 })
+})
+
+test('a new film still needs its first rating: nothing to take back there', async ({ page, login }) => {
+  await login()
+  const form = await openAddForm(page)
+  await form.getByLabel('Titel').fill('Druk')
+  await rate(page, 8)
+  await expect(form.getByRole('button', { name: 'Fjern bedømmelse' })).toHaveCount(0)
+})
+
 test('the film form has no "valgfrit" on its labels', async ({ page, login }) => {
   await login()
   const form = await openAddForm(page)
@@ -425,8 +477,9 @@ test('the page behind an open drawer or the search screen cannot be scrolled', a
   await page.waitForTimeout(200)
   expect(await scrollY()).toBe(0)
 
+  // Free again once the drawer has slid away.
   await page.getByRole('button', { name: 'Annuller' }).click()
-  expect(await pageScroll()).not.toBe('hidden')
+  await expect.poll(pageScroll).not.toBe('hidden')
 
   await page.getByRole('button', { name: 'Søg i film og serier' }).click()
   expect(await pageScroll()).toBe('hidden')

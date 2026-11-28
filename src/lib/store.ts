@@ -97,6 +97,8 @@ type Op =
   | { kind: 'movie-update'; id: string; patch: Partial<MovieDetails> }
   | { kind: 'movie-delete'; id: string }
   | { kind: 'rate'; movie_id: string; user_id: string; rating: number }
+  // Taking a rating back: the film is "not rated" by that person again.
+  | { kind: 'unrate'; movie_id: string; user_id: string }
   | { kind: 'project-insert'; row: ProjectRow; notify?: boolean }
   | { kind: 'project-update'; id: string; patch: Partial<ProjectRow> }
   // paths: the project's photo files, removed together with it.
@@ -222,6 +224,12 @@ function applyOp(d: Data, op: Op): Data {
         ...m,
         ratings: { ...m.ratings, [op.user_id]: op.rating },
       }))
+    case 'unrate':
+      return mapMovie(d, op.movie_id, (m) => {
+        const ratings = { ...m.ratings }
+        delete ratings[op.user_id]
+        return { ...m, ratings }
+      })
     case 'project-insert':
       return d.projects.some((p) => p.id === op.row.id)
         ? d
@@ -250,6 +258,7 @@ function targetId(op: Op): string {
     case 'project-insert':
       return op.row.id
     case 'rate':
+    case 'unrate':
       return op.movie_id
     case 'image-insert':
       return op.row.project_id
@@ -322,6 +331,12 @@ function request(op: Op): PromiseLike<Reply> {
         },
         { onConflict: 'movie_id,user_id' },
       )
+    case 'unrate':
+      return supabase
+        .from('movie_ratings')
+        .delete()
+        .eq('movie_id', op.movie_id)
+        .eq('user_id', op.user_id)
     case 'project-insert':
       return supabase.from('projects').insert(op.row)
     case 'project-update':
@@ -743,6 +758,12 @@ export function rateMovie(id: string, rating: number) {
   enqueue({ kind: 'rate', movie_id: id, user_id: userId, rating })
 }
 
+/** Takes the logged-in person's rating back, as if they never rated the film. */
+export function unrateMovie(id: string) {
+  if (!userId) return
+  enqueue({ kind: 'unrate', movie_id: id, user_id: userId })
+}
+
 export function removeMovie(id: string) {
   enqueue({ kind: 'movie-delete', id })
 }
@@ -841,6 +862,17 @@ export function updateProject(
   for (const row of added) ops.push({ kind: 'image-insert', row })
   for (const i of removed) ops.push({ kind: 'image-delete', id: i.id, project_id: id, path: i.path })
   if (ops.length > 0) enqueue(...ops)
+}
+
+/** Marks a project as finished, or puts it back on the to-do list. */
+export function setProjectDone(id: string, done: boolean) {
+  enqueue({
+    kind: 'project-update',
+    id,
+    patch: done
+      ? { done_at: new Date().toISOString(), done_by: userId }
+      : { done_at: null, done_by: null },
+  })
 }
 
 export function removeProject(id: string) {

@@ -6,13 +6,19 @@ import {
   type ChangeEvent,
   type FormEvent,
 } from 'react'
-import { BackToClose, useBackToClose } from './lib/back'
+import Confirm from './Confirm'
+import SwipeRow from './SwipeRow'
+import Toast from './Toast'
+import { useBackToClose } from './lib/back'
 import { shortDate } from './lib/format'
+import { useClosing, useFresh } from './lib/motion'
+import { useUndo } from './lib/undo'
 import {
   addProject,
   discardUploads,
   getSnapshot,
   removeProject,
+  setProjectDone,
   subscribe,
   updateProject,
   uploadProjectImage,
@@ -22,6 +28,12 @@ import {
 
 type Props = { view: 'todo' | 'done' }
 
+/** What the confirmation drawer says before a project is deleted. */
+const deleteText = (project: Project) =>
+  project.images.length > 0
+    ? `“${project.title}” og dets billeder slettes for jer begge. Det kan ikke fortrydes.`
+    : `“${project.title}” slettes for jer begge. Det kan ikke fortrydes.`
+
 /** Things to do or build at home, each with notes and photos. */
 export default function Projects({ view }: Props) {
   const { projects, members, imageUrls, status, pending } = useSyncExternalStore(
@@ -30,12 +42,29 @@ export default function Projects({ view }: Props) {
   )
   // 'new' = the add form; an id = that project's form.
   const [open, setOpen] = useState<string | null>(null)
+  // The project a swipe asked to delete, waiting for a yes or no.
+  const [deleting, setDeleting] = useState<Project | null>(null)
+  const { undo, offer, take } = useUndo()
+  const fresh = useFresh(projects.map((p) => p.id))
 
   const shown =
     view === 'todo'
       ? projects.filter((p) => !p.done_at).sort((a, b) => b.added_at.localeCompare(a.added_at))
       : projects.filter((p) => p.done_at).sort((a, b) => b.done_at!.localeCompare(a.done_at!))
   const opened = open && open !== 'new' ? projects.find((p) => p.id === open) : undefined
+
+  function finish(project: Project) {
+    setProjectDone(project.id, true)
+    offer({ message: `Færdig: ${project.title}`, run: () => setProjectDone(project.id, false) })
+  }
+
+  function moveBack(project: Project) {
+    setProjectDone(project.id, false)
+    offer({
+      message: `Tilbage på listen: ${project.title}`,
+      run: () => setProjectDone(project.id, true),
+    })
+  }
 
   return (
     <>
@@ -52,27 +81,36 @@ export default function Projects({ view }: Props) {
         <p className="empty">
           {view === 'todo'
             ? 'Ingen projekter endnu. Tilføj det første herunder.'
-            : 'Ingen projekter er færdige endnu.'}
+            : 'Ingen projekter er færdige endnu. Swipe et projekt på listen for at markere det som færdigt.'}
         </p>
       ) : (
         <ul className="items">
           {shown.map((project) => (
-            <ProjectItem
+            <SwipeRow
               key={project.id}
-              project={project}
-              cover={project.images[0] && imageUrls[project.images[0].path]}
-              addedBy={project.added_by ? members[project.added_by] : undefined}
-              onOpen={setOpen}
-            />
+              fresh={fresh.has(project.id)}
+              right={
+                view === 'todo'
+                  ? { label: 'Færdig', tone: 'ok', onCommit: () => finish(project) }
+                  : { label: 'Tilbage på listen', tone: 'neutral', onCommit: () => moveBack(project) }
+              }
+              left={{ label: 'Slet', tone: 'danger', stay: true, onCommit: () => setDeleting(project) }}
+            >
+              <ProjectRow
+                project={project}
+                cover={project.images[0] && imageUrls[project.images[0].path]}
+                addedBy={project.added_by ? members[project.added_by] : undefined}
+                onOpen={setOpen}
+              />
+            </SwipeRow>
           ))}
         </ul>
       )}
 
-      {view === 'todo' && (
-        <div className="dock">
-          <button onClick={() => setOpen('new')}>Tilføj projekt</button>
-        </div>
-      )}
+      <div className="dock">
+        {undo && <Toast undo={undo} onUndo={take} />}
+        {view === 'todo' && <button onClick={() => setOpen('new')}>Tilføj projekt</button>}
+      </div>
 
       {(open === 'new' || opened) && (
         <ProjectSheet
@@ -83,11 +121,21 @@ export default function Projects({ view }: Props) {
           onClose={() => setOpen(null)}
         />
       )}
+
+      {deleting && (
+        <Confirm
+          title="Slet projektet?"
+          text={deleteText(deleting)}
+          action="Slet"
+          onConfirm={() => removeProject(deleting.id)}
+          onClose={() => setDeleting(null)}
+        />
+      )}
     </>
   )
 }
 
-type ItemProps = {
+type RowProps = {
   project: Project
   /** Link to the first photo; undefined while it is being fetched. */
   cover?: string
@@ -95,7 +143,8 @@ type ItemProps = {
   onOpen: (id: string) => void
 }
 
-function ProjectItem({ project, cover, addedBy, onOpen }: ItemProps) {
+/** What a project looks like in the list; a tap opens it. */
+function ProjectRow({ project, cover, addedBy, onOpen }: RowProps) {
   const photos = project.images.length
   const sub = [
     project.done_at ? `Færdig ${shortDate(project.done_at)}` : shortDate(project.added_at),
@@ -103,21 +152,19 @@ function ProjectItem({ project, cover, addedBy, onOpen }: ItemProps) {
     photos > 1 && `${photos} billeder`,
   ].filter(Boolean)
   return (
-    <li>
-      <button className="project" onClick={() => onOpen(project.id)}>
-        {photos > 0 &&
-          (cover ? (
-            <img className="thumb" src={cover} alt="" loading="lazy" />
-          ) : (
-            <span className="thumb" />
-          ))}
-        <span className="project-main">
-          <span className="project-title">{project.title}</span>
-          {project.notes && <span className="project-notes">{project.notes}</span>}
-          <span className="project-sub">{sub.join(' · ')}</span>
-        </span>
-      </button>
-    </li>
+    <button className="project" onClick={() => onOpen(project.id)}>
+      {photos > 0 &&
+        (cover ? (
+          <img className="thumb" src={cover} alt="" loading="lazy" draggable={false} />
+        ) : (
+          <span className="thumb" />
+        ))}
+      <span className="project-main">
+        <span className="project-title">{project.title}</span>
+        {project.notes && <span className="project-notes">{project.notes}</span>}
+        <span className="project-sub">{sub.join(' · ')}</span>
+      </span>
+    </button>
   )
 }
 
@@ -135,7 +182,14 @@ type SheetProps = {
  * can be seen, but belong to the project only once it is saved.
  */
 function ProjectSheet({ project, imageUrls, addedBy, onClose }: SheetProps) {
-  useBackToClose(onClose)
+  // Deleting waits until the drawer has closed: removing the project at once
+  // would pull the drawer away mid-animation.
+  const removeOnClose = useRef(false)
+  const [closing, close] = useClosing(() => {
+    if (removeOnClose.current && project) removeProject(project.id)
+    onClose()
+  })
+  useBackToClose(close)
   // A new project gets its id here, since its photos are filed under it.
   const [id] = useState(() => project?.id ?? crypto.randomUUID())
   const [title, setTitle] = useState(project?.title ?? '')
@@ -204,11 +258,15 @@ function ProjectSheet({ project, imageUrls, addedBy, onClose }: SheetProps) {
     if (project) updateProject(id, details, added, removed)
     else addProject(id, details, added)
     unsaved.current = []
-    onClose()
+    close()
   }
 
   return (
-    <div className="sheet-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div
+      className="sheet-backdrop"
+      data-closing={closing || undefined}
+      onClick={(e) => e.target === e.currentTarget && close()}
+    >
       <form
         className="drawer"
         role="dialog"
@@ -303,46 +361,82 @@ function ProjectSheet({ project, imageUrls, addedBy, onClose }: SheetProps) {
           {uploading > 0 ? 'Uploader billede…' : project ? 'Gem' : 'Tilføj'}
         </button>
         <div className="drawer-actions">
-          <button type="button" className="link" onClick={onClose}>
+          <button type="button" className="link" onClick={close}>
             Annuller
           </button>
           {project && (
-            <button
-              type="button"
-              className="link danger"
-              onClick={() => {
-                if (!confirmDelete) return setConfirmDelete(true)
-                removeProject(project.id)
-                onClose()
-              }}
-            >
-              {confirmDelete ? 'Tryk igen for at slette' : 'Slet'}
+            <button type="button" className="link danger" onClick={() => setConfirmDelete(true)}>
+              Slet
             </button>
           )}
         </div>
       </form>
 
       {viewing && (
-        <div className="viewer" role="dialog" aria-modal="true" aria-label="Billede">
-          <BackToClose onClose={() => setViewing(null)} />
-          {imageUrls[viewing.path] && <img src={imageUrls[viewing.path]} alt="" />}
-          <div className="viewer-actions">
-            <button
-              type="button"
-              className="link danger"
-              onClick={() => {
-                remove(viewing)
-                setViewing(null)
-              }}
-            >
-              Fjern billede
-            </button>
-            <button type="button" className="link" onClick={() => setViewing(null)}>
-              Luk
-            </button>
-          </div>
-        </div>
+        <PhotoViewer
+          url={imageUrls[viewing.path]}
+          onRemove={() => remove(viewing)}
+          onClose={() => setViewing(null)}
+        />
       )}
+
+      {project && confirmDelete && (
+        <Confirm
+          title="Slet projektet?"
+          text={deleteText(project)}
+          action="Slet"
+          onConfirm={() => {
+            removeOnClose.current = true
+            close()
+          }}
+          onClose={() => setConfirmDelete(false)}
+        />
+      )}
+    </div>
+  )
+}
+
+type ViewerProps = {
+  /** Undefined while the link to the photo is being fetched. */
+  url?: string
+  onRemove: () => void
+  onClose: () => void
+}
+
+/** One photo on the whole screen. */
+function PhotoViewer({ url, onRemove, onClose }: ViewerProps) {
+  // The photo is taken off the project after the viewer has faded out, so it
+  // does not vanish from under the fade.
+  const removing = useRef(false)
+  const [closing, close] = useClosing(() => {
+    if (removing.current) onRemove()
+    onClose()
+  })
+  useBackToClose(close)
+  return (
+    <div
+      className="viewer"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Billede"
+      data-closing={closing || undefined}
+    >
+      {url && <img src={url} alt="" />}
+      <div className="viewer-actions">
+        <button
+          type="button"
+          className="link danger"
+          onClick={() => {
+            removing.current = true
+            close()
+          }}
+        >
+          Fjern billede
+        </button>
+        <button type="button" className="link" onClick={close}>
+          Luk
+        </button>
+      </div>
     </div>
   )
 }
